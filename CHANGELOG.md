@@ -2,6 +2,15 @@
 
 All notable changes to Sift are documented here. Versions are tagged `vX.Y`.
 
+## [1.16] — 2026-12-24
+### Added
+- **Browse the folder from a pop-out window.** A floating image has ‹ and › arrows at the
+  bottom, with a count (e.g. "2 / 12"), that step to the previous and next image of the folder
+  it came from, in the order the folder shows them. The arrows grey out at either end. The window
+  keeps its size while you browse, so the arrows stay under your finger. Images on a share or
+  root are fetched as you step. Works from the file menu, the viewer's Pop out, and
+  `POST /api/popout`.
+
 ## [1.15.3] — 2026-10-27
 ### Fixed
 - An update of Sift no longer leaves the local API off until Sift is opened: if it was on,

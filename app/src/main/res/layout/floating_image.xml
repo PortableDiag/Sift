@@ -55,4 +55,47 @@
             android:contentDescription="Resize"
             android:src="@drawable/ic_float_resize"/>
     </FrameLayout>
+
+    <!-- Bottom bar: previous / next image in the folder. Shown only when there is more than one. -->
+    <LinearLayout
+        android:id="@+id/nav"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:visibility="gone"
+        android:background="@drawable/floating_nav_bg">
+
+        <ImageView
+            android:id="@+id/prev"
+            android:layout_width="48dp"
+            android:layout_height="36dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:contentDescription="Previous image"
+            android:src="@drawable/ic_float_prev"/>
+
+        <TextView
+            android:id="@+id/counter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="64dp"
+            android:gravity="center"
+            android:singleLine="true"
+            android:textSize="13sp"
+            android:textColor="#FFFFFF"/>
+
+        <ImageView
+            android:id="@+id/next"
+            android:layout_width="48dp"
+            android:layout_height="36dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:contentDescription="Next image"
+            android:src="@drawable/ic_float_next"/>
+    </LinearLayout>
 </LinearLayout>

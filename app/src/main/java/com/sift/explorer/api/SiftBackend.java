@@ -632,6 +632,17 @@ public class SiftBackend implements ApiBackend {
     }
 
     /** A real File for an item: itself if local, else a fresh copy in its own staging folder. */
+    /** The visible images of {@code f}'s folder by name, or just {@code f} if listing fails. */
+    private static List<FileItem> folderImages(FileSystem fs, FileItem f) {
+        List<FileItem> imgs = new ArrayList<>();
+        try {
+            for (FileItem k : fs.list(fs.getParent(f.path))) if (MimeUtils.isImage(k) && !k.isHidden()) imgs.add(k);
+            Collections.sort(imgs, (a, b) -> a.name.compareToIgnoreCase(b.name));
+        } catch (Exception ignore) {}
+        if (imgs.indexOf(f) < 0) imgs = Collections.singletonList(f);
+        return imgs;
+    }
+
     private File localCopy(FileItem f) throws Exception {
         File local = f.asLocalFile();
         if (local != null) return local;
@@ -656,16 +667,8 @@ public class SiftBackend implements ApiBackend {
         String opened;
         if (how.equals("default") && MimeUtils.isImage(f)) {
             // The gallery over the folder's images, as tapping one does.
-            List<FileItem> imgs = new ArrayList<>();
-            String parent = fs.getParent(path);
-            try {
-                for (FileItem k : fs.list(parent)) if (MimeUtils.isImage(k) && !k.isHidden()) imgs.add(k);
-                Collections.sort(imgs, (a, b) -> a.name.compareToIgnoreCase(b.name));
-            } catch (Exception ignore) {}
-            int idx = imgs.indexOf(f);
-            if (idx < 0) { imgs = Collections.singletonList(f); idx = 0; }
-            final List<FileItem> list = imgs;
-            final int start = idx;
+            final List<FileItem> list = folderImages(fs, f);
+            final int start = Math.max(0, list.indexOf(f));
             MainThread.run(() -> { ImageGallery.set(list, start); ImageViewerActivity.open(onScreen("the viewer")); });
             opened = "gallery";
         } else if (how.equals("text") || (how.equals("default") && MimeUtils.isTextLike(f) && f.size < TEXT_LIMIT)) {
@@ -731,7 +734,9 @@ public class SiftBackend implements ApiBackend {
                     "grant it on the phone: Settings > Apps > Sift > Display over other apps");
         }
         File local = localCopy(f);
-        MainThread.run(() -> FloatingImageService.show(app, local, f.name));
+        List<FileItem> imgs = folderImages(fs, f);
+        int idx = imgs.indexOf(f);
+        MainThread.run(() -> FloatingImageService.show(app, local, f.name, imgs, idx));
         return new JSONObject().put("ok", true).put("item", itemJson(f));
     }
 

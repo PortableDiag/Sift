@@ -21,10 +21,13 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.sift.explorer.R;
+import com.sift.explorer.fs.FileItem;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Holds the pop-out image windows.
@@ -40,6 +43,19 @@ public class FloatingImageService extends Service {
     public static final String ACTION_CLOSE_ALL = "com.sift.explorer.action.FLOAT_CLOSE_ALL";
     public static final String EXTRA_PATH = "path";
     public static final String EXTRA_NAME = "name";
+    public static final String EXTRA_GALLERY = "gallery";
+
+    /**
+     * Folder image lists on their way to a window, by token. In process, like {@link ImageGallery}:
+     * a FileItem holds a live FileSystem, so it cannot go through the Intent.
+     */
+    private static final Map<Integer, Gallery> PENDING = new HashMap<>();
+    private static int nextToken = 1;
+
+    private static final class Gallery {
+        final List<FileItem> items; final int index;
+        Gallery(List<FileItem> items, int index) { this.items = items; this.index = index; }
+    }
 
     /** Past this many, the screen is the problem, not the feature. */
     private static final int MAX_WINDOWS = 6;
@@ -62,11 +78,33 @@ public class FloatingImageService extends Service {
 
     /** Float {@code file} in a new window. The file must already be local. */
     public static void show(Context ctx, File file, String name) {
+        show(ctx, file, name, null, 0);
+    }
+
+    /**
+     * Float {@code file} — the local copy of {@code gallery.get(index)} — with prev/next arrows
+     * that step through {@code gallery}, the images of the folder it came from.
+     */
+    public static void show(Context ctx, File file, String name,
+                            @Nullable List<FileItem> gallery, int index) {
         Intent i = new Intent(ctx, FloatingImageService.class)
                 .setAction(ACTION_SHOW)
                 .putExtra(EXTRA_PATH, file.getAbsolutePath())
                 .putExtra(EXTRA_NAME, name);
+        if (gallery != null && gallery.size() > 1) {
+            synchronized (PENDING) {
+                int token = nextToken++;
+                PENDING.put(token, new Gallery(new ArrayList<>(gallery), index));
+                i.putExtra(EXTRA_GALLERY, token);
+            }
+        }
         ctx.startForegroundService(i);
+    }
+
+    @Nullable private static Gallery takeGallery(Intent intent) {
+        int token = intent.getIntExtra(EXTRA_GALLERY, 0);
+        if (token == 0) return null;
+        synchronized (PENDING) { return PENDING.remove(token); }
     }
 
     @Override public void onCreate() {
@@ -86,13 +124,15 @@ public class FloatingImageService extends Service {
         if (ACTION_SHOW.equals(action)) {
             String path = intent.getStringExtra(EXTRA_PATH);
             String name = intent.getStringExtra(EXTRA_NAME);
+            Gallery g = takeGallery(intent);
             if (path != null && canFloat(this)) {
                 if (windows.size() >= MAX_WINDOWS) {
                     Toast.makeText(this, "Close a floating image first (" + MAX_WINDOWS + " open)",
                             Toast.LENGTH_SHORT).show();
                 } else {
                     FloatingImageWindow w = new FloatingImageWindow(
-                            themed, new File(path), name == null ? "" : name, windows.size());
+                            themed, new File(path), name == null ? "" : name, windows.size(),
+                            g == null ? null : g.items, g == null ? 0 : g.index);
                     w.setOnClose(() -> onWindowClosed(w));
                     if (w.add()) {
                         windows.add(w);

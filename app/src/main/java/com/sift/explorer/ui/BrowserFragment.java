@@ -507,12 +507,17 @@ public class BrowserFragment extends Fragment implements FileAdapter.Listener {
 
     /** Launch the swipeable gallery over all images in the current folder view. */
     private void openImageGallery(FileItem item) {
+        List<FileItem> imgs = folderImages(item);
+        ImageGallery.set(imgs, Math.max(0, imgs.indexOf(item)));
+        ImageViewerActivity.open(requireContext());
+    }
+
+    /** The images of the current folder view, in its order — or just {@code item} if it isn't one. */
+    private List<FileItem> folderImages(FileItem item) {
         List<FileItem> imgs = new ArrayList<>();
         for (FileItem f : shownList) if (MimeUtils.isImage(f)) imgs.add(f);
-        int idx = imgs.indexOf(item);
-        if (idx < 0) { imgs = Collections.singletonList(item); idx = 0; }
-        ImageGallery.set(imgs, idx);
-        ImageViewerActivity.open(requireContext());
+        if (imgs.indexOf(item) < 0) imgs = Collections.singletonList(item);
+        return imgs;
     }
 
     /**
@@ -522,7 +527,9 @@ public class BrowserFragment extends Fragment implements FileAdapter.Listener {
      */
     private void popOutImage(FileItem item) {
         if (!FloatingImageService.canFloat(requireContext())) { promptOverlayPermission(); return; }
-        withLocalCopy(item, file -> FloatingImageService.show(requireContext(), file, item.name));
+        final List<FileItem> imgs = folderImages(item);
+        withLocalCopy(item, file -> FloatingImageService.show(
+                requireContext(), file, item.name, imgs, imgs.indexOf(item)));
     }
 
     /**

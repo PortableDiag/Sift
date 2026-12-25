@@ -34,7 +34,8 @@ credentials are never written to disk in plaintext.
   Drag by the title bar, resize from the corner grip, pinch-zoom inside. Up to six
   at once, so two images can sit side by side while you keep browsing. Needs the
   per-app "Display over other apps" permission; a foreground-service notification
-  offers **Close all**, and each window has its own ×.
+  offers **Close all**, and each window has its own ×. Arrows along the bottom step
+  to the previous / next image of the same folder.
 - Built-in **image viewer** (pinch-zoom / double-tap / pan) and **text viewer/editor**
   — edit and save on **any** backend (writes back to remote shares), find, word-wrap
   toggle, copy-all, and **"Open as text"** to force any file into the editor.

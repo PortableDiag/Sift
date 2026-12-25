@@ -8,6 +8,8 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -26,8 +28,16 @@ import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.sift.explorer.R;
+import com.sift.explorer.fs.FileItem;
+import com.sift.explorer.util.Staging;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * One image floating over whatever is on screen: a title bar that drags it, a corner grip that
@@ -40,7 +50,7 @@ class FloatingImageWindow {
 
     /** Never let a window shrink below this, or the grip becomes unhittable. */
     private static final int MIN_DP = 120;
-    /** Height of the title bar in floating_image.xml — the part that is not image. */
+    /** Height of the title bar (and of the arrow bar) in floating_image.xml. */
     private static final int BAR_DP = 36;
     /** Decode cap. Big enough that zooming in still has detail, small enough to stay cheap. */
     private static final int DECODE_MAX = 1600;
@@ -49,16 +59,38 @@ class FloatingImageWindow {
     private final WindowManager.LayoutParams params;
     private final View root;
     private final float density;
+    private final Context app;
+    private final ImageView image;
+    private final TextView title;
+
+    /** The folder's images, in the order the folder showed them; null for a lone image. */
+    @Nullable private final List<FileItem> gallery;
+    private int index;
+    /** Bumped on every step, so a slow download for an image already stepped past is dropped. */
+    private int loadToken;
+    @Nullable private ExecutorService io;
+    private final Handler main = new Handler(Looper.getMainLooper());
 
     private Runnable onClose;
     private boolean added;
 
-    FloatingImageWindow(Context ctx, File file, String name, int cascade) {
+    /**
+     * @param file    {@code gallery.get(index)} already made local, or the lone image
+     * @param gallery the images to step through with the bottom arrows, or null for none
+     */
+    FloatingImageWindow(Context ctx, File file, String name, int cascade,
+                        @Nullable List<FileItem> gallery, int index) {
         this.wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
         this.density = ctx.getResources().getDisplayMetrics().density;
+        this.app = ctx.getApplicationContext();
+        boolean nav = gallery != null && gallery.size() > 1 && index >= 0 && index < gallery.size();
+        this.gallery = nav ? gallery : null;
+        this.index = nav ? index : 0;
 
         root = LayoutInflater.from(ctx).inflate(R.layout.floating_image, null, false);
-        ((TextView) root.findViewById(R.id.title)).setText(name);
+        title = root.findViewById(R.id.title);
+        title.setText(name);
+        image = root.findViewById(R.id.image);
 
         Point screen = screenSize();
         int w = Math.min((int) (screen.x * 0.62f), dp(340));
@@ -83,8 +115,21 @@ class FloatingImageWindow {
         root.findViewById(R.id.bar).setOnTouchListener(dragListener());
         root.findViewById(R.id.resize).setOnTouchListener(resizeListener());
 
-        final ImageView image = root.findViewById(R.id.image);
-        Glide.with(ctx.getApplicationContext())
+        if (this.gallery != null) {
+            root.findViewById(R.id.nav).setVisibility(View.VISIBLE);
+            root.findViewById(R.id.prev).setOnClickListener(v -> step(-1));
+            root.findViewById(R.id.next).setOnClickListener(v -> step(1));
+            updateNav();
+        }
+        show(file, true);
+    }
+
+    /**
+     * @param reshape fit the window to this image's shape. Only the first image does: when
+     *                stepping, the window keeps its size so the arrows stay under your finger.
+     */
+    private void show(File file, boolean reshape) {
+        Glide.with(app)
                 .load(file)
                 .override(DECODE_MAX, DECODE_MAX)
                 // The starting size is a guess; once the bitmap is decoded the window takes the
@@ -97,18 +142,70 @@ class FloatingImageWindow {
                     @Override public boolean onResourceReady(Drawable res, Object model,
                             Target<Drawable> target, DataSource source, boolean first) {
                         final int dw = res.getIntrinsicWidth(), dh = res.getIntrinsicHeight();
-                        image.post(() -> fitToAspect(dw, dh));
+                        if (reshape) image.post(() -> fitToAspect(dw, dh));
                         return false;
                     }
                 })
                 .into(image);
     }
 
+    /** Move to the previous (-1) or next (+1) image of the folder. Stops at either end. */
+    private void step(int delta) {
+        if (gallery == null) return;
+        int to = index + delta;
+        if (to < 0 || to >= gallery.size()) return;
+        index = to;
+        final FileItem item = gallery.get(index);
+        final int token = ++loadToken;
+        title.setText(item.name);
+        updateNav();
+
+        File local = item.asLocalFile();
+        if (local != null) { show(local, false); return; }
+        // A share or root file has to be copied down first — never on the main thread.
+        if (io == null) io = Executors.newSingleThreadExecutor();
+        io.execute(() -> {
+            File f = null;
+            try { f = stage(item); } catch (Exception ignore) {}
+            final File staged = f;
+            main.post(() -> {
+                if (!added || token != loadToken) return;
+                if (staged != null) show(staged, false);
+                else title.setText("Couldn't load " + item.name);
+            });
+        });
+    }
+
+    /** Copy a remote or root image into its own staging folder, as every other open does. */
+    private File stage(FileItem item) throws Exception {
+        File dir = Staging.dirFor(app, item);
+        dir.mkdirs();
+        Staging.clear(dir);
+        File out = new File(dir, item.name);
+        try (InputStream in = item.fs.read(item); OutputStream os = new FileOutputStream(out)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) != -1) os.write(buf, 0, n);
+        }
+        return out;
+    }
+
+    private void updateNav() {
+        if (gallery == null) return;
+        ((TextView) root.findViewById(R.id.counter)).setText((index + 1) + " / " + gallery.size());
+        View prev = root.findViewById(R.id.prev), next = root.findViewById(R.id.next);
+        prev.setEnabled(index > 0);
+        prev.setAlpha(index > 0 ? 1f : 0.3f);
+        next.setEnabled(index < gallery.size() - 1);
+        next.setAlpha(index < gallery.size() - 1 ? 1f : 0.3f);
+    }
+
     /** Reshape the window to the image's aspect ratio, keeping its width and its top-left corner. */
     private void fitToAspect(int imageW, int imageH) {
         if (!added || imageW <= 0 || imageH <= 0) return;
         Point screen = screenSize();
-        int bar = dp(BAR_DP);
+        // Title bar, plus the arrow bar when there is one: the parts that are not image.
+        int bar = dp(BAR_DP) * (gallery != null ? 2 : 1);
         int wanted = bar + Math.round(params.width * (float) imageH / imageW);
         params.height = clamp(wanted, dp(MIN_DP), screen.y - params.y);
         wm.updateViewLayout(root, params);
@@ -132,6 +229,7 @@ class FloatingImageWindow {
     void close() {
         if (!added) return;
         added = false;
+        if (io != null) io.shutdownNow();
         try { wm.removeView(root); } catch (IllegalArgumentException ignore) {}
         if (onClose != null) onClose.run();
     }

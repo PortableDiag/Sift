@@ -108,7 +108,8 @@ public class ImageViewerActivity extends AppCompatActivity {
                     .show();
             return;
         }
-        final FileItem item = items.get(pager.getCurrentItem());
+        final int pos = pager.getCurrentItem();
+        final FileItem item = items.get(pos);
         exec.execute(() -> {
             try {
                 File f = item.asLocalFile();
@@ -116,7 +117,7 @@ public class ImageViewerActivity extends AppCompatActivity {
                 final File file = f;
                 main.post(() -> {
                     if (destroyed) return;
-                    FloatingImageService.show(this, file, item.name);
+                    FloatingImageService.show(this, file, item.name, items, pos);
                     finish();
                 });
             } catch (Exception ignore) {}
